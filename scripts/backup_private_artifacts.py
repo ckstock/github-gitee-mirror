@@ -17,8 +17,11 @@ MARKER = 'private-lfs-chunks-v1'
 
 
 def git(directory, *args, env=None):
-    p = subprocess.run(['git', '-C', str(directory), *args], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, env=env)
+    try:
+        p = subprocess.run(['git', '-C', str(directory), *args], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, env=env, timeout=900)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('Artifact Git operation timed out: ' + args[0]) from None
     if p.returncode:
         raise RuntimeError('Artifact Git operation failed: ' + args[0])
     return p.stdout.decode().strip()
@@ -67,6 +70,7 @@ def backup(directory, repository, owner, target):
                                     'description': 'Private binary backups with SHA-256 restore verification'})
     if metadata.get('private') is not True or metadata.get('owner', {}).get('login', '').casefold() != owner.casefold():
         raise RuntimeError('Artifact target must be private and owned by the source owner')
+    print('Private artifact target validated', flush=True)
     target_path = metadata['path']
     listing = json.loads(git(directory, 'lfs', 'ls-files', '--all', '--json'))['files']
     listing = [item for item in listing if item['name'].startswith('private-release/')]
@@ -85,7 +89,9 @@ def backup(directory, repository, owner, target):
     env['GIT_CONFIG_KEY_0'] = 'http.https://github.com/.extraheader'
     env['GIT_CONFIG_VALUE_0'] = 'Authorization: Basic ' + base64.b64encode(
         ('x-access-token:' + os.environ['GH_MIRROR_TOKEN']).encode()).decode()
+    print('Downloading real GitHub LFS bytes', flush=True)
     git(directory, 'lfs', 'fetch', '--all', 'origin', env=env)
+    print('GitHub LFS download completed', flush=True)
     common = pathlib.Path(git(directory, 'rev-parse', '--git-common-dir'))
     if not common.is_absolute():
         common = pathlib.Path(directory) / common
@@ -108,6 +114,7 @@ def backup(directory, repository, owner, target):
         for oid, size in desired:
             objects.append(split_object(common / 'lfs' / 'objects' / oid[:2] / oid[2:4] / oid,
                                         root, oid, size))
+        print('Source objects hash-verified and split:', len(objects), flush=True)
         manifest = {'format': MARKER, 'source': source_identity, 'objects': objects,
                     'files': [{'name': name, 'sha256': oid} for name, oid in aliases]}
         (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
@@ -124,13 +131,16 @@ def backup(directory, repository, owner, target):
             current = api('repos/' + owner + '/' + target_path)
             if not current or current.get('id') != metadata['id'] or current.get('private') is not True or current.get('owner', {}).get('login', '').casefold() != owner.casefold():
                 raise RuntimeError('Artifact privacy or ownership changed before push')
+            print('Uploading private binary chunks to Gitee', flush=True)
             git(root, 'push', '--quiet', 'gitee', 'main')
+            print('Private chunks pushed to Gitee', flush=True)
         expected = git(root, 'rev-parse', 'HEAD')
         if git(root, 'ls-remote', 'gitee', 'refs/heads/main').split()[0] != expected:
             raise RuntimeError('Artifact remote reference mismatch')
         # Read bytes back from Gitee into a new repository, then restore all ZIPs.
         verify = pathlib.Path(temporary) / 'readback'
         verify.mkdir()
+        print('Cloning Gitee backup for restore verification', flush=True)
         git(verify, 'clone', '--quiet', '--single-branch', '--branch', 'main', url, '.')
         if git(verify, 'rev-parse', 'HEAD') != expected or json.loads((verify / 'manifest.json').read_text(encoding='utf-8')) != manifest:
             raise RuntimeError('Artifact readback does not match source manifest')
