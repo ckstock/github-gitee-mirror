@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CHUNK_SIZE = 32 * 1024 * 1024
+CHUNK_SIZE = 4 * 1024 * 1024
 MARKER = 'private-lfs-chunks-v1'
 
 
@@ -123,7 +123,7 @@ def backup(directory, repository, owner, target):
         (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         (root / 'BACKUP-OWNERSHIP.json').write_text(json.dumps({'kind': MARKER, 'source': source_identity}) + '\n', encoding='utf-8')
         shutil.copyfile(pathlib.Path(__file__).with_name('restore_private_artifacts.py'), root / 'restore.py')
-        (root / 'README.md').write_text('# 私有交接包备份\n\n完整字节以 32 MiB 分卷保存，不使用 Git LFS。\n'
+        (root / 'README.md').write_text('# 私有交接包备份\n\n完整字节以 4 MiB 分卷保存，不使用 Git LFS。\n'
             '克隆本私有仓库后运行：`python restore.py --output E:/software/EAAPI-Restored`\n'
             '输出 `<SHA256>.zip`；原文件名对应关系见 manifest.json 的 files。\n'
             '还原时逐卷和完整文件均校验 SHA-256；包含凭据的私包请保持私有。\n', encoding='utf-8')
@@ -142,11 +142,30 @@ def backup(directory, repository, owner, target):
         # Small resumable pushes avoid a single large HTTP pack. Publish the
         # manifest last, so it never advertises objects whose parts are missing.
         publish(['BACKUP-OWNERSHIP.json'], 'Initialize owned private artifact archive')
+        tree = api('repos/' + owner + '/' + target_path + '/git/trees/main?recursive=1')
+        stored = {entry['path']: entry['sha'] for entry in tree.get('tree', []) if entry['type'] == 'blob'}
         for item in objects:
             for index in range(len(item['parts'])):
                 print('Uploading private artifact part', index + 1, 'of', len(item['parts']), flush=True)
                 part = 'objects/' + item['sha256'] + '/part-%04d' % index
-                publish([part], 'Store private artifact part')
+                content = (root / part).read_bytes()
+                blob_sha = hashlib.sha1(('blob %d\0' % len(content)).encode() + content).hexdigest()
+                if stored.get(part) == blob_sha:
+                    continue
+                if part in stored:
+                    raise RuntimeError('Existing artifact part does not match expected bytes')
+                current = api('repos/' + owner + '/' + target_path)
+                if not current or current.get('id') != metadata['id'] or current.get('private') is not True or current.get('owner', {}).get('login', '').casefold() != owner.casefold():
+                    raise RuntimeError('Artifact target privacy or identity changed')
+                result = api('repos/' + owner + '/' + target_path + '/contents/' + part,
+                             {'content': base64.b64encode(content).decode(),
+                              'message': 'Store private artifact part', 'branch': 'main'})
+                if result.get('content', {}).get('sha') != blob_sha:
+                    raise RuntimeError('Uploaded artifact part identity mismatch')
+        # Incorporate API commits without touching the generated workspace files.
+        git(root, 'fetch', '--quiet', 'gitee', 'refs/heads/main')
+        git(root, 'update-ref', 'refs/heads/main', 'FETCH_HEAD')
+        git(root, 'read-tree', 'HEAD')
         publish(['manifest.json', 'restore.py', 'README.md'], 'Publish complete private artifact manifest')
         print('Private chunks and complete manifest pushed to Gitee', flush=True)
         expected = git(root, 'rev-parse', 'HEAD')

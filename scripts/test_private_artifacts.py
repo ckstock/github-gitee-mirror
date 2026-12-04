@@ -33,18 +33,41 @@ class ArtifactTests(unittest.TestCase):
                     return json.dumps({'files': [{'name': 'private-release/package.zip', 'oid': oid, 'size': len(data)}]})
                 if args[:2] == ('lfs', 'fetch'):
                     return ''
-                if args[:1] == ('push',):
-                    failure['push_count'] += 1
-                    if failure['push_count'] == 3:
-                        failure['injected'] = True
-                        raise RuntimeError('Injected second-part upload failure')
                 args = tuple(str(target) if value.startswith('https://oauth2:') else value for value in args)
                 return original_git(path, *args, env=env)
             meta = {'id': 1, 'path': 'fixture-private-artifacts', 'private': True, 'owner': {'login': 'fixture'}}
+            def fixture_api(path, data=None):
+                if '/git/trees/' in path:
+                    listing = original_git(target, 'ls-tree', '-r', 'main')
+                    entries = []
+                    for line in listing.splitlines():
+                        mode, kind, rest = line.split(' ', 2)
+                        sha, name = rest.split('\t', 1)
+                        entries.append({'type': kind, 'sha': sha, 'path': name})
+                    return {'tree': entries}
+                if '/contents/' in path and data is not None:
+                    failure['push_count'] += 1
+                    if failure['push_count'] == 2:
+                        failure['injected'] = True
+                        raise RuntimeError('Injected second-part API upload failure')
+                    import base64
+                    work = root / ('api-' + str(failure['push_count']))
+                    work.mkdir()
+                    original_git(work, 'clone', '--quiet', str(target), '.')
+                    original_git(work, 'checkout', '-B', 'main', 'origin/main')
+                    name = path.split('/contents/', 1)[1]
+                    file = work / name
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(base64.b64decode(data['content']))
+                    original_git(work, 'add', '--', name)
+                    original_git(work, '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'API part')
+                    original_git(work, 'push', '--quiet', 'origin', 'main')
+                    return {'content': {'sha': original_git(work, 'rev-parse', 'HEAD:' + name)}}
+                return meta
             original_split = backup_module.split_object
             def fixture_split(source_path, archive, expected_oid, size):
                 return original_split(source_path, archive, expected_oid, size, chunk_size=500)
-            with patch.object(backup_module, 'api', return_value=meta), patch.object(backup_module, 'git', side_effect=fixture_git), patch.object(backup_module, 'split_object', side_effect=fixture_split), patch.dict(os.environ, {'GH_MIRROR_TOKEN': 'fixture', 'GITEE_TOKEN': 'fixture'}):
+            with patch.object(backup_module, 'api', side_effect=fixture_api), patch.object(backup_module, 'git', side_effect=fixture_git), patch.object(backup_module, 'split_object', side_effect=fixture_split), patch.dict(os.environ, {'GH_MIRROR_TOKEN': 'fixture', 'GITEE_TOKEN': 'fixture'}):
                 with self.assertRaises(RuntimeError):
                     backup_module.backup(source, 'fixture', 'fixture', 'fixture')
                 self.assertTrue(failure['injected'])

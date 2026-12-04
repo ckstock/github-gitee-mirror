@@ -85,7 +85,7 @@ before every write. This also avoids mixing large private backups into the code
 repository's storage budget. No package bytes or credentials enter this public
 control repository or Actions artifacts/logs.
 
-Each binary is split into ordinary 32 MiB Git blobs, below Gitee's documented
+Each binary is split into ordinary 4 MiB Git blobs, below Gitee's documented
 50 MB per-file community quota, with per-part and full-object hashes in
 `manifest.json`. This is actual binary backup, not LFS pointers. Updates use
 normal non-force commits; unchanged bytes are deduplicated by SHA. After every
@@ -99,3 +99,9 @@ To restore, clone the private artifact repository and run
 The ZIP is byte-identical and usable as the original. Existing outputs are never
 overwritten. Account/repository total storage quotas still apply; an unlimited
 archive is not provided by the Gitee community plan.
+
+Binary parts use Gitee's file API (base64 transport), avoiding large Git HTTP
+upload packs. The ownership marker and final manifest use small normal Git
+pushes. Each file API response is checked against the expected Git blob SHA;
+after upload the source Git index incorporates those API commits before the
+complete manifest is published. Interrupted uploads can resume safely.
