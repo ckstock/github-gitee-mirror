@@ -18,7 +18,10 @@ MARKER = 'private-lfs-chunks-v1'
 
 def git(directory, *args, env=None):
     try:
-        p = subprocess.run(['git', '-C', str(directory), *args], stdout=subprocess.PIPE,
+        p = subprocess.run(['git', '-c', 'http.version=HTTP/1.1',
+                            '-c', 'http.postBuffer=67108864',
+                            '-c', 'http.lowSpeedLimit=1024', '-c', 'http.lowSpeedTime=120',
+                            '-C', str(directory), *args], stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, env=env, timeout=900)
     except subprocess.TimeoutExpired:
         raise RuntimeError('Artifact Git operation timed out: ' + args[0]) from None
