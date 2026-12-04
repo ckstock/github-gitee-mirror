@@ -4,10 +4,15 @@ on:
   push:
     paths:
       - '.github/workflows/github-to-gitee.yml'
-      - 'scripts/complete_backup.py'
+      - 'scripts/**'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Optional source repository name (empty means all)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -18,7 +23,12 @@ jobs:
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
       OWNER: ckstock
+      ONLY_REPOSITORY: ${{ inputs.repository }}
+      GIT_LFS_SKIP_SMUDGE: '1'
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check Gitee token is configured
         run: test -n "$GITEE_TOKEN"
 
@@ -30,7 +40,7 @@ jobs:
           trap 'rm -rf "$workdir"' EXIT
 
           curl -fsSL "https://api.github.com/users/${OWNER}/repos?type=owner&per_page=100" \
-            | jq -r '.[] | select(.private == false) | .name' \
+            | jq -r --arg only "$ONLY_REPOSITORY" '.[] | select(.private == false) | select($only == "" or (.name|ascii_downcase) == ($only|ascii_downcase)) | .name' \
             | while IFS= read -r repo; do
                 echo "Mirroring ${repo}"
                 gitee_status="$(curl -sS -o /dev/null -w '%{http_code}' \
@@ -65,9 +75,16 @@ jobs:
     runs-on: ubuntu-latest
     env:
       OWNER: ckstock
+      ONLY_REPOSITORY: ${{ inputs.repository }}
+      GIT_LFS_SKIP_SMUDGE: '1'
       GH_MIRROR_TOKEN: ${{ secrets.GH_MIRROR_TOKEN }}
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate mirror history and failure handling
+        run: python3 -m unittest discover -s scripts -p test_mirror_refs.py -v
       - name: Validate tokens for private repositories
         shell: bash
         run: |
@@ -108,6 +125,19 @@ jobs:
           if [[ ! -s "$repo_list" ]]; then
             echo "::error::No private repositories available to GH_MIRROR_TOKEN. Check token repository access."
             exit 1
+          fi
+          if [[ -n "$ONLY_REPOSITORY" ]]; then
+            grep -ixF "$ONLY_REPOSITORY" "$repo_list" > "$repo_list.filtered" || true
+            mv "$repo_list.filtered" "$repo_list"
+            if [[ ! -s "$repo_list" ]]; then
+              # A public target belongs to the public job; missing/private-inaccessible
+              # targets must not silently report a successful zero-repository backup.
+              source="$(curl -fsSL --retry 3 -H "Authorization: Bearer $GH_MIRROR_TOKEN" \
+                "https://api.github.com/repos/$OWNER/$ONLY_REPOSITORY")"
+              jq -e '.private == false' <<< "$source" >/dev/null || {
+                echo "::error::Requested private repository was not discovered"; exit 1;
+              }
+            fi
           fi
           echo "Private repositories found: $(wc -l < "$repo_list")"
 
@@ -167,22 +197,9 @@ jobs:
             unset basic_auth
             git -C "$repo_dir" remote add gitee "https://oauth2:$GITEE_TOKEN@gitee.com/$OWNER/$target_repo.git"
 
-            git -C "$repo_dir" for-each-ref --format='%(refname:short)' refs/remotes/origin \
-              | while IFS= read -r remote_branch; do
-                  [[ "$remote_branch" == "origin" ]] && continue
-                  [[ "$remote_branch" == "origin/HEAD" ]] && continue
-                  branch="${remote_branch#origin/}"
-                  git -C "$repo_dir" push --quiet gitee "refs/remotes/$remote_branch:refs/heads/$branch"
-                done
-            git -C "$repo_dir" push --quiet gitee --tags
-            git -C "$repo_dir" for-each-ref --format='%(objectname) %(refname)' refs/remotes/origin | sed 's# refs/remotes/origin/# refs/heads/#' | grep -v ' refs/heads/HEAD$' > "$workdir/expected-refs"
-            git -C "$repo_dir" for-each-ref --format='%(objectname) %(refname)' refs/tags >> "$workdir/expected-refs"
-            git -C "$repo_dir" ls-remote --refs gitee > "$workdir/target-refs"
-            awk '{print $1 " " $2}' "$workdir/target-refs" | sort > "$workdir/target-sorted"
-            sort "$workdir/expected-refs" > "$workdir/source-sorted"
-            if [[ -n "$(comm -23 "$workdir/source-sorted" "$workdir/target-sorted")" ]]; then echo "::error::Target reference verification failed"; exit 1; fi
+            python3 "$GITHUB_WORKSPACE/scripts/mirror_refs.py" \
+              --directory "$repo_dir" --repository "$repo"
             echo "Private repository branches and tags verified"
-            echo "Private repository branches and tags processed"
           done < "$repo_list"
 
   audit-gitee-repositories:
@@ -190,6 +207,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       OWNER: ckstock
+      ONLY_REPOSITORY: ${{ inputs.repository }}
+      GIT_LFS_SKIP_SMUDGE: '1'
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
       - name: Read-only Gitee backup audit
@@ -244,9 +263,12 @@ jobs:
 
   archive-github-metadata:
     needs: [mirror-public-repositories, mirror-private-repositories]
+    if: inputs.repository == ''
     runs-on: ubuntu-latest
     env:
       OWNER: ckstock
+      ONLY_REPOSITORY: ${{ inputs.repository }}
+      GIT_LFS_SKIP_SMUDGE: '1'
       GH_MIRROR_TOKEN: ${{ secrets.GH_MIRROR_TOKEN }}
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:

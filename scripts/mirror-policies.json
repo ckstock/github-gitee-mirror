@@ -1,0 +1,5 @@
+{
+  "eaapi": {
+    "exclude_root_entries": [".gitattributes", "private-release"]
+  }
+}

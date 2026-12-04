@@ -6,7 +6,7 @@ GitHub Actions copies repositories owned by `ckstock` to the same names under `g
 
 Public repositories are copied to public targets; `github-gitee-mirror` itself is excluded from the public job. Private repositories are copied only to targets confirmed private. A same-name public target stops the private job before code is pushed.
 
-The backup copies Git commits, branches and tags. It does not copy Issues, pull requests, release attachments, Git LFS objects, repository settings, Actions secrets or separate wiki repositories. It never force-pushes, prunes or deletes target refs. Divergent target history requires manual resolution. Keep GitHub as the source of truth.
+The backup copies Git commits, branches and tags (subject to the explicit artifact exclusions below). It does not copy Issues, pull requests, release attachments, Git LFS objects, repository settings, Actions secrets or separate wiki repositories. It never force-pushes, prunes or deletes target refs. Divergent target history requires manual resolution. Keep GitHub as the source of truth.
 
 ## Credentials
 
@@ -17,7 +17,7 @@ Private discovery is paginated; public discovery currently supports up to 100 ow
 ## Verification and recovery
 
 After dispatch, verify both mirror jobs, source repository counts and target branch/tag refs. A successful credential check alone is not a completed backup. Check Gitee repository capacity and permissions if creation fails. Disable the workflow to stop future backups; existing Gitee copies remain intact. Rotate credentials and update the corresponding secret if access changes.
-Private targets are resolved by source name, lowercase path, then matching Gitee display name to its actual path. Multiple same-page matches stop the job. Cross-page duplicate display names remain a limitation if the target account grows beyond 100 repositories. After every private push, the workflow reads back target refs and verifies that each source branch/tag has the same SHA; extra target refs remain preserved.
+Private targets are resolved by source name, lowercase path, then matching Gitee display name to its actual path. Multiple same-page matches stop the job. Cross-page duplicate display names remain a limitation if the target account grows beyond 100 repositories. After every private push, the workflow reads back target refs and verifies that each expected mirror branch/tag has the expected SHA (original SHA for unfiltered repositories); extra target refs remain preserved.
 
 
 ## Complete account backup
@@ -29,3 +29,35 @@ After Git synchronization, `scripts/complete_backup.py` exports GitHub repositor
 Existing GitHub wiki repositories are copied to `github-wiki-backup/<source-branch>` branches in the same Gitee repository. Missing wikis are explicitly reported. The code default branch is not changed by metadata archival. If new Issues or Release assets appear, the archive job currently fails explicitly until their binary/comment handling is extended; it must not silently claim full backup. Settings requiring provider-specific permissions, secrets whose values GitHub cannot export, and external linked resources cannot be reproduced as equivalent Gitee features.
 
 Current inventory: 22 repositories, 9 merged PRs, no Issues or Releases. Future runs discover inventory again. Workflow summary reports archive counts. Disable the workflow to stop updates; no local browser login is required for normal scheduled execution.
+
+## EAAPI: persistent source mirror without Git LFS
+
+`EAAPI` uses the policy in `scripts/mirror-policies.json`. The automatic private
+mirror calls `scripts/mirror_refs.py` on every run, excluding root
+`private-release/` and `.gitattributes` from **every historical commit** before
+pushing branches and tags. The 120,268,090-byte full private handoff ZIP remains
+on GitHub; public installer ZIPs, source and documentation stay in the Gitee
+mirror. This fixes the unsupported-LFS failure without changing GitHub history
+or requiring a paid Gitee LFS plan. The private ZIP is intentionally not backed
+up to Gitee; do not describe this as a byte-for-byte full archive.
+
+Rewriting is deterministic: unchanged history keeps its SHA, filtered commits
+receive mirror SHAs, and future source commits extend the same mirror history.
+The existing Gitee main `3a33b53` is compatible with this policy. Original commit
+signatures cannot attest rewritten objects and are removed only from rewritten
+commits; original GitHub objects remain intact. Rewritten signed tags fail with
+an explicit error, requiring a release policy decision. Unsigned annotated tags
+and lightweight tags are mapped automatically. Target-only branches remain;
+divergence is rejected through normal non-force pushes. The policy deliberately
+excludes the whole root `.gitattributes` file to match the existing mirror;
+review this policy if other attribute rules are introduced there.
+
+Actions → GitHub to Gitee backup → Run workflow accepts optional `repository`.
+Use `EAAPI` for a targeted code sync and read-back verification; metadata archival
+is skipped for targeted runs. Empty input retains the six-hour all-repository
+schedule and metadata archive. No browser session or local computer is needed.
+
+Validation: `python -m unittest discover -s scripts -p test_mirror_refs.py -v`.
+Rollback is a normal revert of the control-repository change; this does not
+remove existing Gitee commits. Do not return to pushing unfiltered EAAPI refs
+against its filtered main, since those histories intentionally differ.
