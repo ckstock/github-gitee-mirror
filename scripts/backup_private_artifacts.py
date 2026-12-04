@@ -124,16 +124,28 @@ def backup(directory, repository, owner, target):
             '克隆本私有仓库后运行：`python restore.py --output E:/software/EAAPI-Restored`\n'
             '输出 `<SHA256>.zip`；原文件名对应关系见 manifest.json 的 files。\n'
             '还原时逐卷和完整文件均校验 SHA-256；包含凭据的私包请保持私有。\n', encoding='utf-8')
-        git(root, 'add', '--', 'objects', 'manifest.json', 'BACKUP-OWNERSHIP.json', 'restore.py', 'README.md')
-        if git(root, 'status', '--porcelain'):
-            git(root, '-c', 'user.name=Private artifact backup', '-c', 'user.email=backup@users.noreply.github.com',
-                'commit', '--quiet', '-m', 'Back up verified private artifact bytes')
+
+        def publish(paths, message):
+            git(root, 'add', '--', *paths)
+            if not git(root, 'diff', '--cached', '--name-only'):
+                return
             current = api('repos/' + owner + '/' + target_path)
             if not current or current.get('id') != metadata['id'] or current.get('private') is not True or current.get('owner', {}).get('login', '').casefold() != owner.casefold():
                 raise RuntimeError('Artifact privacy or ownership changed before push')
-            print('Uploading private binary chunks to Gitee', flush=True)
+            git(root, '-c', 'user.name=Private artifact backup', '-c', 'user.email=backup@users.noreply.github.com',
+                'commit', '--quiet', '-m', message)
             git(root, 'push', '--quiet', 'gitee', 'main')
-            print('Private chunks pushed to Gitee', flush=True)
+
+        # Small resumable pushes avoid a single large HTTP pack. Publish the
+        # manifest last, so it never advertises objects whose parts are missing.
+        publish(['BACKUP-OWNERSHIP.json'], 'Initialize owned private artifact archive')
+        for item in objects:
+            for index in range(len(item['parts'])):
+                print('Uploading private artifact part', index + 1, 'of', len(item['parts']), flush=True)
+                part = 'objects/' + item['sha256'] + '/part-%04d' % index
+                publish([part], 'Store private artifact part')
+        publish(['manifest.json', 'restore.py', 'README.md'], 'Publish complete private artifact manifest')
+        print('Private chunks and complete manifest pushed to Gitee', flush=True)
         expected = git(root, 'rev-parse', 'HEAD')
         if git(root, 'ls-remote', 'gitee', 'refs/heads/main').split()[0] != expected:
             raise RuntimeError('Artifact remote reference mismatch')
