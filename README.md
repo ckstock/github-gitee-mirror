@@ -85,7 +85,7 @@ before every write. This also avoids mixing large private backups into the code
 repository's storage budget. No package bytes or credentials enter this public
 control repository or Actions artifacts/logs.
 
-Each binary is split into ordinary 4 MiB Git blobs, below Gitee's documented
+Each binary is split into ordinary 512 KiB Git blobs, below Gitee's documented
 50 MB per-file community quota, with per-part and full-object hashes in
 `manifest.json`. This is actual binary backup, not LFS pointers. Updates use
 normal non-force commits; unchanged bytes are deduplicated by SHA. After every
@@ -105,3 +105,8 @@ upload packs. The ownership marker and final manifest use small normal Git
 pushes. Each file API response is checked against the expected Git blob SHA;
 after upload the source Git index incorporates those API commits before the
 complete manifest is published. Interrupted uploads can resume safely.
+
+Each chunk layout is stored under `objects/<sha256>/chunks-<bytes>/`, so changing
+transport sizes never overwrites previous binary parts. The current 512 KiB
+request size limits each base64 API upload to less than 1 MB. The failed initial
+large-upload attempts remain incomplete and are not advertised by a manifest.

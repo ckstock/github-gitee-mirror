@@ -23,7 +23,13 @@ def restore(root, destination):
             with temporary.open('xb') as output:
                 created = True
                 for index, part in enumerate(item['parts']):
-                    path = root / 'objects' / oid / ('part-%04d' % index)
+                    directory = root / 'objects' / oid
+                    if 'chunk_size' in item:
+                        chunk_size = item['chunk_size']
+                        if type(chunk_size) is not int or chunk_size <= 0:
+                            raise ValueError('Invalid chunk size')
+                        directory = directory / ('chunks-%d' % chunk_size)
+                    path = directory / ('part-%04d' % index)
                     chunk_hash, chunk_size = hashlib.sha256(), 0
                     with path.open('rb') as source:
                         while chunk := source.read(1024 * 1024):

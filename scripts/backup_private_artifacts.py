@@ -8,11 +8,12 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-CHUNK_SIZE = 4 * 1024 * 1024
+CHUNK_SIZE = 512 * 1024
 MARKER = 'private-lfs-chunks-v1'
 
 
@@ -36,17 +37,21 @@ def api(path, data=None):
     if data is not None:
         data = urllib.parse.urlencode(data).encode()
     request = urllib.request.Request('https://gitee.com/api/v5/' + path, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        if error.code == 404 and data is None:
-            return None
-        raise RuntimeError('Artifact API HTTP ' + str(error.code)) from None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code == 404 and data is None:
+                return None
+            if attempt < 4 and (error.code == 429 or (data is None and error.code in (500, 502, 503, 504))):
+                time.sleep(min(30, 2 ** (attempt + 1)))
+                continue
+            raise RuntimeError('Artifact API HTTP ' + str(error.code)) from None
 
 
 def split_object(source, root, expected_oid, expected_size, chunk_size=CHUNK_SIZE):
-    directory = root / 'objects' / expected_oid
+    directory = root / 'objects' / expected_oid / ('chunks-%d' % chunk_size)
     directory.mkdir(parents=True, exist_ok=True)
     digest, size, parts = hashlib.sha256(), 0, []
     with pathlib.Path(source).open('rb') as stream:
@@ -58,7 +63,7 @@ def split_object(source, root, expected_oid, expected_size, chunk_size=CHUNK_SIZ
             parts.append({'size': len(chunk), 'sha256': hashlib.sha256(chunk).hexdigest()})
     if size != expected_size or digest.hexdigest() != expected_oid:
         raise ValueError('Source LFS object checksum mismatch')
-    return {'sha256': expected_oid, 'size': size, 'parts': parts}
+    return {'sha256': expected_oid, 'size': size, 'chunk_size': chunk_size, 'parts': parts}
 
 
 def backup(directory, repository, owner, target):
@@ -123,7 +128,7 @@ def backup(directory, repository, owner, target):
         (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         (root / 'BACKUP-OWNERSHIP.json').write_text(json.dumps({'kind': MARKER, 'source': source_identity}) + '\n', encoding='utf-8')
         shutil.copyfile(pathlib.Path(__file__).with_name('restore_private_artifacts.py'), root / 'restore.py')
-        (root / 'README.md').write_text('# 私有交接包备份\n\n完整字节以 4 MiB 分卷保存，不使用 Git LFS。\n'
+        (root / 'README.md').write_text('# 私有交接包备份\n\n完整字节以 512 KiB 分卷保存，不使用 Git LFS。\n'
             '克隆本私有仓库后运行：`python restore.py --output E:/software/EAAPI-Restored`\n'
             '输出 `<SHA256>.zip`；原文件名对应关系见 manifest.json 的 files。\n'
             '还原时逐卷和完整文件均校验 SHA-256；包含凭据的私包请保持私有。\n', encoding='utf-8')
@@ -147,7 +152,7 @@ def backup(directory, repository, owner, target):
         for item in objects:
             for index in range(len(item['parts'])):
                 print('Uploading private artifact part', index + 1, 'of', len(item['parts']), flush=True)
-                part = 'objects/' + item['sha256'] + '/part-%04d' % index
+                part = 'objects/' + item['sha256'] + '/chunks-%d/part-%04d' % (item['chunk_size'], index)
                 content = (root / part).read_bytes()
                 blob_sha = hashlib.sha1(('blob %d\0' % len(content)).encode() + content).hexdigest()
                 if stored.get(part) == blob_sha:

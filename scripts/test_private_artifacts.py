@@ -102,7 +102,7 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 restore(archive, existing)
             self.assertEqual(partial.read_bytes(), b'user-owned partial')
-            (archive / 'objects' / oid / 'part-0000').write_bytes(b'corrupt')
+            (archive / 'objects' / oid / 'chunks-100' / 'part-0000').write_bytes(b'corrupt')
             with self.assertRaises(ValueError):
                 restore(archive, root / 'corrupted')
             self.assertFalse((root / 'corrupted' / (oid + '.zip')).exists())
