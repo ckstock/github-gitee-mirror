@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: github-gitee-backup
+  cancel-in-progress: false
+
 jobs:
   mirror-public-repositories:
     runs-on: ubuntu-latest
@@ -84,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate mirror history and failure handling
-        run: python3 -m unittest discover -s scripts -p test_mirror_refs.py -v
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
       - name: Validate tokens for private repositories
         shell: bash
         run: |
@@ -199,7 +203,11 @@ jobs:
 
             python3 "$GITHUB_WORKSPACE/scripts/mirror_refs.py" \
               --directory "$repo_dir" --repository "$repo"
-            echo "Private repository branches and tags verified"
+            if [[ "${repo,,}" == "eaapi" ]]; then
+              python3 "$GITHUB_WORKSPACE/scripts/backup_private_artifacts.py" \
+                --directory "$repo_dir" --repository "$repo" --target "$target_repo"
+            fi
+            echo "Private repository branches, tags and configured artifacts verified"
           done < "$repo_list"
 
   audit-gitee-repositories:

@@ -38,8 +38,7 @@ mirror calls `scripts/mirror_refs.py` on every run, excluding root
 pushing branches and tags. The 120,268,090-byte full private handoff ZIP remains
 on GitHub; public installer ZIPs, source and documentation stay in the Gitee
 mirror. This fixes the unsupported-LFS failure without changing GitHub history
-or requiring a paid Gitee LFS plan. The private ZIP is intentionally not backed
-up to Gitee; do not describe this as a byte-for-byte full archive.
+or requiring a paid Gitee LFS plan. The private ZIP is backed up separately as real binary chunks, as described below.
 
 Rewriting is deterministic: unchanged history keeps its SHA, filtered commits
 receive mirror SHAs, and future source commits extend the same mirror history.
@@ -74,3 +73,29 @@ covered future source/private-only updates, reruns, empty roots, unsigned tags,
 signed-tag rejection, and divergence rejection. Independent read-only review
 found no remaining blocking issue. The control repository has no GitNexus index;
 review used the complete diff and executable tests.
+
+## Automatic private ZIP backup
+
+EAAPI private artifacts are now included. After source mirroring, the private job
+fetches real GitHub LFS objects (all versions visible to `git lfs ls-files --all`
+under `private-release/`), verifies their SHA-256 and stores them in a separate
+Gitee repository named `<EAAPI-target-path>-private-artifacts`. The target is
+created private and checked for private visibility, owner and ownership marker
+before every write. This also avoids mixing large private backups into the code
+repository's storage budget. No package bytes or credentials enter this public
+control repository or Actions artifacts/logs.
+
+Each binary is split into ordinary 32 MiB Git blobs, below Gitee's documented
+50 MB per-file community quota, with per-part and full-object hashes in
+`manifest.json`. This is actual binary backup, not LFS pointers. Updates use
+normal non-force commits; unchanged bytes are deduplicated by SHA. After every
+run, a fresh clone from Gitee is restored and checked against the original LFS
+object identity. Any missing data, visibility mismatch, ownership conflict,
+quota failure or checksum error fails the backup job.
+
+To restore, clone the private artifact repository and run
+`python restore.py --output E:/software/EAAPI-Restored`. It creates one verified
+`<SHA256>.zip` per object; original file names are listed in manifest `files`.
+The ZIP is byte-identical and usable as the original. Existing outputs are never
+overwritten. Account/repository total storage quotas still apply; an unlimited
+archive is not provided by the Gitee community plan.
