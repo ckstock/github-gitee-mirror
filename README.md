@@ -61,3 +61,16 @@ Validation: `python -m unittest discover -s scripts -p test_mirror_refs.py -v`.
 Rollback is a normal revert of the control-repository change; this does not
 remove existing Gitee commits. Do not return to pushing unfiltered EAAPI refs
 against its filtered main, since those histories intentionally differ.
+
+### Verified on 2026-12-04
+
+Control commit `aaf60f8` passed the targeted EAAPI cloud run:
+https://github.com/ckstock/github-gitee-mirror/actions/runs/47281128144
+The private job discovered exactly one repository and reported
+`Verified code refs: 2 ; filtered private artifacts: True` with successful
+read-back verification. GitHub main remains `1a3afa0`; Gitee main remains
+`3a33b53`. The history mapping was also reproduced locally, and isolated tests
+covered future source/private-only updates, reruns, empty roots, unsigned tags,
+signed-tag rejection, and divergence rejection. Independent read-only review
+found no remaining blocking issue. The control repository has no GitNexus index;
+review used the complete diff and executable tests.
