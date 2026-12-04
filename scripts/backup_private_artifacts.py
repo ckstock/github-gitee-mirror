@@ -45,7 +45,7 @@ def api(path, data=None):
             if error.code == 404 and data is None:
                 return None
             if attempt < 4 and (error.code == 429 or (data is None and error.code in (500, 502, 503, 504))):
-                time.sleep(min(30, 2 ** (attempt + 1)))
+                time.sleep(min(30, 10 * (attempt + 1)))
                 continue
             raise RuntimeError('Artifact API HTTP ' + str(error.code)) from None
 

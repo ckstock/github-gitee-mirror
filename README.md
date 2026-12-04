@@ -1,6 +1,6 @@
 # GitHub to Gitee backup
 
-GitHub Actions copies repositories owned by `ckstock` to the same names under `gitee.com/ckstock`. The workflow runs every six hours at minute 17 (approximately 00:17, 06:17, 12:17 and 18:17 Beijing time; GitHub may delay scheduled runs), and supports manual dispatch.
+GitHub Actions copies repositories owned by `ckstock` to the same names under `gitee.com/ckstock`. The workflow runs every six hours at minute 17 (approximately 02:17, 08:17, 14:17 and 20:17 Beijing time; GitHub may delay scheduled runs), and supports manual dispatch.
 
 ## Scope and preservation
 
@@ -110,3 +110,23 @@ Each chunk layout is stored under `objects/<sha256>/chunks-<bytes>/`, so changin
 transport sizes never overwrites previous binary parts. The current 512 KiB
 request size limits each base64 API upload to less than 1 MB. The failed initial
 large-upload attempts remain incomplete and are not advertised by a manifest.
+
+### Private archive acceptance on 2026-12-04
+
+The private archive is available at https://gitee.com/ckstock/EAAPI-private-artifacts
+(private visibility verified). All 230 current 512 KiB-layout parts and the
+complete manifest were published. A fresh clone restored the original
+120,268,090-byte ZIP and matched its original GitHub LFS SHA-256. After the
+accelerated initial fill, the independent cloud run also restored and verified
+the archive without this computer:
+https://github.com/ckstock/github-gitee-mirror/actions/runs/47290194060
+
+The workflow is active and scheduled every six hours; future new/changed private
+objects follow the same automatic API upload/restore path. Cloud upload of large
+new objects is slower than the initial local fill; completed parts resume on
+subsequent attempts. Tests include interrupted upload, repeat execution,
+checksum corruption, existing-output preservation, private-target enforcement,
+rate-limit retry and rejection of uncertain POST retries. Independent read-only
+review found no remaining blocking issue. Windows initial-fill hash verification
+succeeded, but a locked temporary restored ZIP prevented automatic local cleanup;
+Linux cloud execution completed successfully.

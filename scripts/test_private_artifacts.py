@@ -5,6 +5,8 @@ import tempfile
 import unittest
 import os
 import subprocess
+import io
+import urllib.error
 from unittest.mock import patch
 
 import backup_private_artifacts as backup_module
@@ -14,6 +16,17 @@ from restore_private_artifacts import restore
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_rate_limit_retry_without_retrying_uncertain_post_errors(self):
+        limited = urllib.error.HTTPError('https://gitee.com/api/v5/test', 429, 'limited', {}, None)
+        with patch.dict(os.environ, {'GITEE_TOKEN': 'fixture'}), patch.object(backup_module.urllib.request, 'urlopen', side_effect=[limited, io.BytesIO(b'{"ok":true}')]), patch.object(backup_module.time, 'sleep') as sleep:
+            self.assertTrue(backup_module.api('test', {'value': 'fixture'})['ok'])
+            sleep.assert_called_once_with(10)
+        server_error = urllib.error.HTTPError('https://gitee.com/api/v5/test', 500, 'server error', {}, None)
+        with patch.dict(os.environ, {'GITEE_TOKEN': 'fixture'}), patch.object(backup_module.urllib.request, 'urlopen', side_effect=server_error) as request:
+            with self.assertRaises(RuntimeError):
+                backup_module.api('test', {'value': 'fixture'})
+            self.assertEqual(request.call_count, 1)
+
     def test_private_backup_upload_readback_and_repeat(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
