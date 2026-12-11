@@ -5,6 +5,14 @@ from sync_default_branch import align
 
 
 class DefaultBranchTests(unittest.TestCase):
+    def test_public_source_can_keep_private_target(self):
+        metadata = {'id': 1, 'name': 'fixture', 'private': True,
+                    'owner': {'login': 'ckstock'}, 'default_branch': 'main'}
+        outputs = [b'refs/remotes/origin/main\n', b'abc\trefs/heads/main\n', b'ref: refs/heads/main\tHEAD\n']
+        with patch('sync_default_branch.Mirror.git', side_effect=outputs), patch('sync_default_branch.api', return_value=metadata) as api:
+            align('fixture', 'ckstock', 'fixture', False)
+            self.assertTrue(all(len(call.args) == 1 for call in api.call_args_list))
+
     def test_already_aligned_does_not_patch(self):
         metadata = {'id': 1, 'name': 'fixture', 'private': False,
                     'owner': {'login': 'ckstock'}, 'default_branch': 'main'}

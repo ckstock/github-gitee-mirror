@@ -28,13 +28,14 @@ def align(directory, owner, target, private):
         raise RuntimeError('Source default branch is not yet mirrored')
     path = 'repos/' + owner + '/' + target
     metadata = api(path)
-    if metadata.get('private') is not private or metadata.get('owner', {}).get('login', '').casefold() != owner.casefold():
+    visibility = metadata.get('private')
+    if type(visibility) is not bool or (private and visibility is not True) or metadata.get('owner', {}).get('login', '').casefold() != owner.casefold():
         raise RuntimeError('Target visibility or owner mismatch')
     if metadata.get('default_branch') != branch:
         # Gitee requires the current display name even for a branch-only PATCH.
         api(path, {'name': metadata['name'], 'default_branch': branch})
     verified = api(path)
-    if verified.get('default_branch') != branch or verified.get('id') != metadata['id'] or verified.get('private') is not private or verified.get('owner', {}).get('login', '').casefold() != owner.casefold():
+    if verified.get('default_branch') != branch or verified.get('id') != metadata['id'] or verified.get('private') is not visibility or verified.get('owner', {}).get('login', '').casefold() != owner.casefold():
         raise RuntimeError('Default branch API readback failed')
     head = git('ls-remote', '--symref', 'gitee', 'HEAD').decode().splitlines()
     if 'ref: refs/heads/' + branch + '\tHEAD' not in head:
