@@ -142,3 +142,20 @@ exist on Gitee; ownership or visibility mismatch stops the operation.
 On 2026-12-11, sap_rpa main was already identical on both providers (`7e4aef2`),
 but Gitee's default branch still showed the old codex/v2-local-api-sqlite branch
 (`2461090`). The default was corrected to main and independently read back.
+
+## Full audit on 2026-12-11
+
+All 22 owned source repositories were checked: 43 source branches, 5 tags,
+default branches, target ownership/private boundaries and metadata archival.
+Ordinary repositories match source Git refs exactly. EAAPI matches the complete
+source content tree after its documented exclusions (normalize numeric Git modes:
+GitHub uses `040000` while Gitee returns `40000`). Its private archive manifest
+covers the current GitHub LFS object: 120,268,090 bytes and all 230 parts present.
+Cloud run 48747589818 completed public, private, audit and metadata jobs successfully.
+
+The obsolete local Windows task `GitHubPublicRepoMirrorDaily` was disabled after
+confirming all eight of its repositories are covered by cloud automation. Its
+pre-disable XML is retained locally for rollback; the audit JSON and XML contain
+local inventory and are not published here. Cloud scheduling remains active.
+LFS chunk backup remains EAAPI-specific; this audit does not claim replication
+of GitHub secrets or unrelated provider settings.
