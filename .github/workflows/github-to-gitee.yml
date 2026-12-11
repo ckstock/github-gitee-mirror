@@ -73,6 +73,8 @@ jobs:
                       git -C "$repo_dir" push gitee "refs/remotes/${remote_branch}:refs/heads/${branch}"
                     done
                 git -C "$repo_dir" push gitee --tags
+                python3 "$GITHUB_WORKSPACE/scripts/sync_default_branch.py" \
+                  --directory "$repo_dir" --target "$repo"
               done
 
   mirror-private-repositories:
@@ -203,6 +205,8 @@ jobs:
 
             python3 "$GITHUB_WORKSPACE/scripts/mirror_refs.py" \
               --directory "$repo_dir" --repository "$repo"
+            python3 "$GITHUB_WORKSPACE/scripts/sync_default_branch.py" \
+              --directory "$repo_dir" --target "$target_repo" --private
             if [[ "${repo,,}" == "eaapi" ]]; then
               python3 "$GITHUB_WORKSPACE/scripts/backup_private_artifacts.py" \
                 --directory "$repo_dir" --repository "$repo" --target "$target_repo"

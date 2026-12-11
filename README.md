@@ -130,3 +130,15 @@ rate-limit retry and rejection of uncertain POST retries. Independent read-only
 review found no remaining blocking issue. Windows initial-fill hash verification
 succeeded, but a locked temporary restored ZIP prevented automatic local cleanup;
 Linux cloud execution completed successfully.
+
+## Default branch parity
+
+After code refs are copied, both public and private jobs run
+`scripts/sync_default_branch.py`. It preserves the Gitee display name and
+visibility, aligns the default branch with GitHub's origin/HEAD, and reads back
+both the API setting and Git's symbolic HEAD. The source branch must already
+exist on Gitee; ownership or visibility mismatch stops the operation.
+
+On 2026-12-11, sap_rpa main was already identical on both providers (`7e4aef2`),
+but Gitee's default branch still showed the old codex/v2-local-api-sqlite branch
+(`2461090`). The default was corrected to main and independently read back.
